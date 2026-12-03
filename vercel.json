@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/campaigns/[id]/tick/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/campaigns/[id]/prompts/regenerate/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/campaigns/[id]/export/route.ts": {
+      "maxDuration": 60
+    }
+  }
+}
