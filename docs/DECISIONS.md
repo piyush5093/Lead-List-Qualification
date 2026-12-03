@@ -28,3 +28,7 @@
 ## 6. PowerShell `npm.cmd` Execution on Windows
 - **Decision**: Local Windows PowerShell execution policy blocks `npm.ps1`; commands in this environment use `npm.cmd` / `npx.cmd`. Standard `npm` commands remain documented in `README.md`.
 - **Reason**: Local PowerShell script execution policy restriction; `npm.cmd` runs identically.
+
+## 7. Default Gemini Model Example in `.env.example`
+- **Decision**: Use `gemini-3.5-flash-lite` as the documented example model in `.env.example` and `README.md` (configured via `LLM_MODEL` environment variable, never hardcoded in source).
+- **Reason**: Verifying the OpenAI-compatible Gemini endpoint (`https://generativelanguage.googleapis.com/v1beta/openai/`) showed `gemini-2.5-flash` is deprecated for new callers and recommended `gemini-3.5-flash-lite`, which succeeded with structured JSON mode and token accounting.
