@@ -267,10 +267,10 @@ export function LeadsTab({ campaign }: { campaign: CampaignDetail }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+            <table className="w-full text-left border-collapse text-xs sm:text-[13px]">
               <thead>
                 <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
-                  <th className="py-3 pl-5 pr-2 w-10">
+                  <th className="py-3 pl-4 pr-2 w-9">
                     <input
                       type="checkbox"
                       aria-label="Select all leads on page"
@@ -279,19 +279,19 @@ export function LeadsTab({ campaign }: { campaign: CampaignDetail }) {
                       className="rounded border-slate-300"
                     />
                   </th>
-                  <th className="py-3 px-3">Email</th>
-                  <th className="py-3 px-3">First Name</th>
-                  <th className="py-3 px-3">Company</th>
-                  <th className="py-3 px-3">Job Title</th>
-                  <th className="py-3 px-3">Company Fit</th>
-                  <th className="py-3 px-3">Title Fit</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-2.5">Email</th>
+                  <th className="py-3 px-2.5">First Name</th>
+                  <th className="py-3 px-2.5">Company</th>
+                  <th className="py-3 px-2.5">Job Title</th>
+                  <th className="py-3 px-2.5 whitespace-nowrap">Company Fit</th>
+                  <th className="py-3 px-2.5 whitespace-nowrap">Title Fit</th>
+                  <th className="py-3 pl-2.5 pr-4">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+              <tbody className="divide-y divide-slate-100 text-xs">
                 {leads.map((lead) => (
                   <tr key={lead.id} className="hover:bg-slate-50/80">
-                    <td className="py-3 pl-5 pr-2">
+                    <td className="py-2.5 pl-4 pr-2">
                       <input
                         type="checkbox"
                         aria-label={`Select ${lead.email || `row ${lead.rowNumber}`}`}
@@ -300,25 +300,25 @@ export function LeadsTab({ campaign }: { campaign: CampaignDetail }) {
                         className="rounded border-slate-300"
                       />
                     </td>
-                    <td className="py-3 px-3 text-slate-800 font-medium max-w-[210px] truncate">
+                    <td className="py-2.5 px-2.5 text-slate-800 font-medium max-w-[175px] truncate">
                       {lead.email || <span className="text-slate-400 italic">(blank)</span>}
                     </td>
-                    <td className="py-3 px-3 text-slate-700 max-w-[130px] truncate">
+                    <td className="py-2.5 px-2.5 text-slate-700 max-w-[100px] truncate">
                       {lead.firstName || "—"}
                     </td>
-                    <td className="py-3 px-3 text-slate-700 max-w-[160px] truncate">
+                    <td className="py-2.5 px-2.5 text-slate-700 max-w-[135px] truncate">
                       {lead.companyName || "—"}
                     </td>
-                    <td className="py-3 px-3 text-slate-600 max-w-[180px] truncate">
+                    <td className="py-2.5 px-2.5 text-slate-600 max-w-[155px] truncate">
                       {lead.jobTitle || "—"}
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-2.5 px-2.5 whitespace-nowrap">
                       <FitBadge fit={lead.companyFit} reason={lead.companyFitReason} />
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-2.5 px-2.5 whitespace-nowrap">
                       <FitBadge fit={lead.titleFit} reason={lead.titleFitReason} />
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-2.5 pl-2.5 pr-4 whitespace-nowrap">
                       <span
                         title={lead.dropReason ?? undefined}
                         className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${

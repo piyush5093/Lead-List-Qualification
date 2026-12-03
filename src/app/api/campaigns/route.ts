@@ -28,7 +28,7 @@ export async function GET() {
         createdAt: schema.campaigns.createdAt,
         updatedAt: schema.campaigns.updatedAt,
         completedAt: schema.campaigns.completedAt,
-        liveLeadCount: sql<number>`(SELECT count(*)::int FROM leads l WHERE l.campaign_id = ${schema.campaigns.id})`,
+        liveLeadCount: sql<number>`(SELECT count(*)::int FROM leads l WHERE l.campaign_id = campaigns.id)`,
       })
       .from(schema.campaigns)
       .orderBy(desc(schema.campaigns.createdAt));

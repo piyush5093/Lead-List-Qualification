@@ -35,6 +35,9 @@ export function FilesTab({ campaign }: { campaign: CampaignDetail }) {
         setErrors(data.errors ?? []);
         setTotalErrors(data.total ?? 0);
       })
+      .catch(() => {
+        // leave empty errors on transient fetch failure
+      })
       .finally(() => {
         if (active) setLoadingErrors(false);
       });
