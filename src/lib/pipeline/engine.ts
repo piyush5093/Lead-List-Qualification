@@ -11,6 +11,7 @@ import { runCleanStage, type StageRunOutcome } from "./stages/clean";
 import { runPromptsStage } from "./stages/prompts";
 import { runCompanyFitStage } from "./stages/company-fit";
 import { runTitleFitStage } from "./stages/title-fit";
+import { runFinalizeStage } from "./stages/finalize";
 
 export interface TickResult {
   acquiredLease: boolean;
@@ -22,22 +23,6 @@ export interface TickResult {
   completed: boolean;
   failed: boolean;
   errorMessage: string | null;
-}
-
-export type StageExecutor = (
-  campaign: typeof schema.campaigns.$inferSelect,
-  ownerId: string,
-  deadlineMs: number,
-) => Promise<StageRunOutcome>;
-
-export interface PipelineStageRegistry {
-  finalize?: StageExecutor;
-}
-
-const stageRegistry: PipelineStageRegistry = {};
-
-export function registerPipelineStages(handlers: PipelineStageRegistry) {
-  Object.assign(stageRegistry, handlers);
 }
 
 export async function runTick(
@@ -137,10 +122,7 @@ export async function runTick(
       } else if (campaign.stage === "title_fit") {
         outcome = await runTitleFitStage(campaign, ownerId, deadlineMs);
       } else if (campaign.stage === "finalize") {
-        if (!stageRegistry.finalize) {
-          throw new Error("Finalize stage executor not registered");
-        }
-        outcome = await stageRegistry.finalize(campaign, ownerId, deadlineMs);
+        outcome = await runFinalizeStage(campaign, ownerId, deadlineMs);
       } else {
         throw new Error(`Unsupported pipeline stage: ${campaign.stage}`);
       }
