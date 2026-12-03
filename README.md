@@ -129,24 +129,6 @@ docs/                                 # SPEC.md, DECISIONS.md, DATA_NOTES.md, IC
 
 ---
 
-## Environment Variables
-
-| Variable | Description | Example / Default |
-| --- | --- | --- |
-| `DATABASE_URL` | Neon pooled PostgreSQL connection string | `postgresql://...-pooler.../neondb?sslmode=require` |
-| `DATABASE_URL_UNPOOLED` | Neon direct unpooled string for migrations | `postgresql://.../neondb?sslmode=require` |
-| `LLM_PROVIDER` | LLM backend (`openai-compatible` or `mock`) | `openai-compatible` |
-| `LLM_BASE_URL` | OpenAI-compatible Chat Completions base URL | `https://generativelanguage.googleapis.com/v1beta/openai/` |
-| `LLM_API_KEY` | Provider API key (server-side only) | `your-llm-api-key` |
-| `LLM_MODEL` | Chat model identifier | `gemini-3.5-flash-lite` |
-| `LLM_CONCURRENCY` | Max parallel LLM calls | `5` |
-| `LLM_RPM` | Requests-per-minute limit (`0` = unlimited) | `60` |
-| `COMPANY_FIT_BATCH_SIZE` | Unique companies per LLM call | `20` |
-| `TITLE_FIT_BATCH_SIZE` | Unique titles per LLM call | `60` |
-| `TICK_BUDGET_MS` | Execution time budget per `/tick` HTTP call | `45000` |
-| `MAX_ROWS_PER_CAMPAIGN` | Maximum allowed rows per campaign CSV | `100000` |
-
----
 
 ## Scripts & Tests
 
@@ -158,10 +140,5 @@ npm run build           # Production Next.js build
 npm run gen:large-csv   # Generate synthetic 50,000-row CSV
 ```
 
-## Deployment (Vercel + Neon)
-See [docs/DEPLOY.md](docs/DEPLOY.md) for exact Vercel environment setup, `vercel.json` function timeout settings (`maxDuration: 60`), and the live URL smoke-test checklist.
 
-## Known Limitations & Assumptions
-- **Text-based PDFs**: ICP PDF extraction requires embedded selectable text (scanned image-only PDFs without OCR text are rejected with a clear error).
-- **Browser Tab During HTTP Ticking**: On serverless deployments without a background queue daemon, the UI drives `POST /api/campaigns/:id/tick` while the campaign page is open. If the tab closes or crashes mid-run, the 90s DB lease expires and reopening the campaign page (or clicking Resume) automatically resumes from the last completed batch.
-- **Public-Suffix Domain Matching**: Corporate aliases that use completely unrelated email domains (e.g. `tpm.com` for `thehunleygroup.com`) are flagged as `dropped_domain_mismatch` unless domain/name labels match per Section 7.6B.
+
