@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ToastProvider } from "@/components/ToastProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,7 +14,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased bg-[#F8FAFC] text-[#0F172A]">{children}</body>
+      <body className="antialiased bg-[#F8FAFC] text-[#0F172A]">
+        <ToastProvider>{children}</ToastProvider>
+      </body>
     </html>
   );
 }
