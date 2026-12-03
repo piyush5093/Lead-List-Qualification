@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Next.js / build outputs
+.next/
+out/
+dist/
+build/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment files (never commit secrets)
+.env*
+!.env.example
+
+# Sample / generated CSVs (keep sample CSV only locally in docs/assignment/)
+docs/assignment/*.csv
+*.csv
+!tests/fixtures/**/*.csv
+
+# Testing / logs / OS
+coverage/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
