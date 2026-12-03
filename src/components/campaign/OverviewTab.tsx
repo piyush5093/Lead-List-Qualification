@@ -4,7 +4,13 @@ import React from "react";
 import { AlertTriangle } from "lucide-react";
 import type { CampaignStats } from "@/db/schema";
 
-export function OverviewTab({ stats }: { stats: CampaignStats }) {
+export function OverviewTab({
+  stats,
+  isCompleted = true,
+}: {
+  stats: CampaignStats;
+  isCompleted?: boolean;
+}) {
   const breakdownRows: Array<{ label: string; value: number; emphasize?: boolean }> = [
     { label: "Total imported leads", value: stats.totalImported },
     { label: "Blank emails (dropped)", value: stats.droppedBlank },
@@ -23,7 +29,7 @@ export function OverviewTab({ stats }: { stats: CampaignStats }) {
 
   return (
     <div className="space-y-6">
-      {!stats.invariantsValid && (
+      {isCompleted && !stats.invariantsValid && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-2.5 text-sm text-amber-900">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div>

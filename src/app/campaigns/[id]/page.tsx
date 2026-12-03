@@ -278,7 +278,9 @@ export default function CampaignDetailPage() {
                   </button>
                 ))}
               </div>
-              {activeTab === "overview" && <OverviewTab stats={stats} />}
+              {activeTab === "overview" && (
+                <OverviewTab stats={stats} isCompleted={false} />
+              )}
               {activeTab === "prompts" && (
                 <PromptsTab
                   key={`${campaign.companyFitPrompt ?? ""}:${campaign.titleFitPrompt ?? ""}`}
