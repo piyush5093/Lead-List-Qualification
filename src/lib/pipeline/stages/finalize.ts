@@ -8,7 +8,7 @@ import {
   cleanPersonLastName,
   isPersonalEmail,
 } from "@/lib/rules";
-import { heartbeatCampaignLease, isPauseRequested } from "../lease";
+import { DEFAULT_LEASE_TTL_MS } from "../lease";
 import type { StageRunOutcome } from "./clean";
 
 const FINALIZE_BATCH_SIZE = 5000;
@@ -21,7 +21,6 @@ export async function runFinalizeStage(
   const db = getDb();
   const pool = getPool();
 
-  // Never allow completion if unresolved scoring errors remain
   const errorCheckRes = await db.execute(sql`
     SELECT
       (SELECT count(*)::int FROM company_scores WHERE campaign_id = ${campaign.id} AND status = 'error') AS company_errors,
@@ -43,26 +42,10 @@ export async function runFinalizeStage(
 
   let cursorId = campaign.finalizeCursorId;
   let stageDone = campaign.stageDone;
-  let stageTotal = campaign.stageTotal;
-
-  if (stageTotal <= 0) {
-    const countRes = await db.execute(sql`
-      SELECT count(*)::int AS total
-      FROM leads
-      WHERE campaign_id = ${campaign.id} AND status = 'title_fit'
-    `);
-    stageTotal = Number((countRes.rows[0] as { total?: number } | undefined)?.total ?? 0);
-    await db
-      .update(schema.campaigns)
-      .set({ stageTotal, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, campaign.id));
-  }
+  const stageTotal = campaign.stageTotal;
+  let exhausted = false;
 
   while (Date.now() < deadlineMs) {
-    if (await isPauseRequested(campaign.id)) {
-      return { advanced: false, paused: true, failed: false };
-    }
-
     const batch = await db
       .select({
         id: schema.leads.id,
@@ -85,6 +68,7 @@ export async function runFinalizeStage(
       .limit(FINALIZE_BATCH_SIZE);
 
     if (batch.length === 0) {
+      exhausted = true;
       break;
     }
 
@@ -99,7 +83,6 @@ export async function runFinalizeStage(
       ids.push(row.id);
       const emailDomain = row.emailDomain ?? "";
 
-      // A. Personal email check
       if (isPersonalEmail(emailDomain, row.companyDomain)) {
         statuses.push("dropped_personal_email");
         dropReasons.push(`Personal email provider (${emailDomain})`);
@@ -109,7 +92,6 @@ export async function runFinalizeStage(
         continue;
       }
 
-      // B. Email domain matches company
       const domainRes = checkDomainMatch(
         emailDomain,
         row.companyDomain,
@@ -124,7 +106,6 @@ export async function runFinalizeStage(
         continue;
       }
 
-      // C. Name cleaning on survivors
       statuses.push("qualified");
       dropReasons.push(null);
       firstCleanList.push(cleanPersonFirstName(row.firstName, row.fullName));
@@ -165,28 +146,33 @@ export async function runFinalizeStage(
     cursorId = batch[batch.length - 1]?.id ?? cursorId;
     stageDone += batch.length;
 
-    await db
+    const updatedRows = await db
       .update(schema.campaigns)
       .set({
         finalizeCursorId: cursorId,
-        stageDone: Math.min(stageTotal, stageDone),
+        stageDone: stageTotal > 0 ? Math.min(stageTotal, stageDone) : stageDone,
+        leaseExpiresAt: new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
         updatedAt: new Date(),
       })
-      .where(eq(schema.campaigns.id, campaign.id));
+      .where(
+        and(
+          eq(schema.campaigns.id, campaign.id),
+          eq(schema.campaigns.leaseOwner, ownerId),
+        ),
+      )
+      .returning({ pauseRequested: schema.campaigns.pauseRequested });
 
-    await heartbeatCampaignLease(campaign.id, ownerId);
+    if (updatedRows[0]?.pauseRequested) {
+      return { advanced: false, paused: true, failed: false };
+    }
+
+    if (batch.length < FINALIZE_BATCH_SIZE) {
+      exhausted = true;
+      break;
+    }
   }
 
-  // Ensure no title_fit rows remain
-  const remainingRes = await db.execute(sql`
-    SELECT EXISTS (
-      SELECT 1 FROM leads WHERE campaign_id = ${campaign.id} AND status = 'title_fit'
-    ) AS has_more
-  `);
-  const hasMore = Boolean(
-    (remainingRes.rows[0] as { has_more?: boolean } | undefined)?.has_more,
-  );
-  if (hasMore) {
+  if (!exhausted) {
     return { advanced: false, paused: false, failed: false };
   }
 
@@ -197,7 +183,7 @@ export async function runFinalizeStage(
     .set({
       status: "completed",
       stats,
-      stageDone: stageTotal,
+      stageDone: stageTotal > 0 ? stageTotal : stageDone,
       promptsStale: false,
       usedCompanyFitPrompt:
         campaign.usedCompanyFitPrompt ?? campaign.companyFitPrompt,
@@ -209,6 +195,5 @@ export async function runFinalizeStage(
     })
     .where(eq(schema.campaigns.id, campaign.id));
 
-  await heartbeatCampaignLease(campaign.id, ownerId);
   return { advanced: true, paused: false, failed: false };
 }

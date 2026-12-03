@@ -4,7 +4,6 @@ import { getLlmConfig } from "@/lib/llm";
 import {
   acquireCampaignLease,
   createLeaseOwner,
-  isPauseRequested,
   releaseCampaignLease,
 } from "./lease";
 import { runCleanStage, type StageRunOutcome } from "./stages/clean";
@@ -69,7 +68,7 @@ export async function runTick(
         throw new Error(`Campaign ${campaignId} disappeared during tick`);
       }
 
-      if (campaign.pauseRequested || (await isPauseRequested(campaignId))) {
+      if (campaign.pauseRequested) {
         await db
           .update(schema.campaigns)
           .set({ status: "paused", updatedAt: new Date() })
@@ -116,7 +115,7 @@ export async function runTick(
       } else if (campaign.stage === "clean") {
         outcome = await runCleanStage(campaign, ownerId, deadlineMs);
       } else if (campaign.stage === "prompts") {
-        outcome = await runPromptsStage(campaign, ownerId);
+        outcome = await runPromptsStage(campaign);
       } else if (campaign.stage === "company_fit") {
         outcome = await runCompanyFitStage(campaign, ownerId, deadlineMs);
       } else if (campaign.stage === "title_fit") {

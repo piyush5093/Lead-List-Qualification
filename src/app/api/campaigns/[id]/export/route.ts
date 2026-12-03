@@ -17,7 +17,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const EXPORT_KEYSET_BATCH = 1000;
+const EXPORT_KEYSET_BATCH = 2500;
 
 type RouteContext = { params: Promise<{ id: string }> };
 

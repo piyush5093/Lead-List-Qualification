@@ -40,10 +40,10 @@ export async function heartbeatCampaignLease(
   campaignId: string,
   ownerId: string,
   ttlMs = DEFAULT_LEASE_TTL_MS,
-): Promise<void> {
+): Promise<boolean> {
   const db = getDb();
   const expiresAt = new Date(Date.now() + ttlMs);
-  await db
+  const rows = await db
     .update(schema.campaigns)
     .set({
       leaseExpiresAt: expiresAt,
@@ -54,7 +54,10 @@ export async function heartbeatCampaignLease(
         eq(schema.campaigns.id, campaignId),
         eq(schema.campaigns.leaseOwner, ownerId),
       ),
-    );
+    )
+    .returning({ pauseRequested: schema.campaigns.pauseRequested });
+
+  return rows[0]?.pauseRequested ?? false;
 }
 
 export async function releaseCampaignLease(

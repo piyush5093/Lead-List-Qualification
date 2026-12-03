@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { getDb, schema, type ColumnMapping, type NewLeadRow } from "@/db";
+import { getDb, schema, type ColumnMapping } from "@/db";
 import {
   getCampaignSummaryById,
   jsonError,
   validateCampaignId,
 } from "@/lib/api-helpers";
 import { getLlmConfig } from "@/lib/llm";
+import { bulkInsertLeads, type LeadInsertRecord } from "@/lib/pipeline/import-leads";
 import { extractMappedLeadFields } from "@/lib/rules";
 
 export const runtime = "nodejs";
@@ -25,8 +26,6 @@ const ImportChunkSchema = z.object({
     )
     .max(2500),
 });
-
-const DB_INSERT_BATCH_SIZE = 500;
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -62,10 +61,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const db = getDb();
 
     if (rows.length > 0) {
-      const records: NewLeadRow[] = rows.map((row) => {
+      const records: LeadInsertRecord[] = rows.map((row) => {
         const mapped = extractMappedLeadFields(row.cells, mapping);
         return {
-          campaignId: id,
           rowNumber: row.rowNumber,
           raw: row.cells,
           email: mapped.email,
@@ -79,19 +77,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
           employeeCount: mapped.employeeCount,
           location: mapped.location,
           description: mapped.description,
-          status: "imported",
         };
       });
 
-      for (let i = 0; i < records.length; i += DB_INSERT_BATCH_SIZE) {
-        const slice = records.slice(i, i + DB_INSERT_BATCH_SIZE);
-        await db
-          .insert(schema.leads)
-          .values(slice)
-          .onConflictDoNothing({
-            target: [schema.leads.campaignId, schema.leads.rowNumber],
-          });
-      }
+      await bulkInsertLeads(id, records);
     }
 
     if (campaign.status === "draft") {

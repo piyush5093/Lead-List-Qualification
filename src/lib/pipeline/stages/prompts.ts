@@ -5,20 +5,18 @@ import {
   chatJson,
   GeneratedPromptsSchema,
 } from "@/lib/llm";
-import { heartbeatCampaignLease, isPauseRequested } from "../lease";
+import { DEFAULT_LEASE_TTL_MS } from "../lease";
 import type { StageRunOutcome } from "./clean";
 
 export async function runPromptsStage(
   campaign: CampaignRow,
-  ownerId: string,
 ): Promise<StageRunOutcome> {
-  if (await isPauseRequested(campaign.id)) {
+  if (campaign.pauseRequested) {
     return { advanced: false, paused: true, failed: false };
   }
 
   const db = getDb();
 
-  // If prompts already exist (e.g., pre-edited or regenerated), advance directly
   if (campaign.companyFitPrompt?.trim() && campaign.titleFitPrompt?.trim()) {
     await db
       .update(schema.campaigns)
@@ -26,10 +24,10 @@ export async function runPromptsStage(
         stage: "company_fit",
         stageDone: 0,
         stageTotal: 0,
+        leaseExpiresAt: new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
         updatedAt: new Date(),
       })
       .where(eq(schema.campaigns.id, campaign.id));
-    await heartbeatCampaignLease(campaign.id, ownerId);
     return { advanced: true, paused: false, failed: false };
   }
 
@@ -58,10 +56,10 @@ export async function runPromptsStage(
       stage: "company_fit",
       stageDone: 0,
       stageTotal: 0,
+      leaseExpiresAt: new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
       updatedAt: new Date(),
     })
     .where(eq(schema.campaigns.id, campaign.id));
 
-  await heartbeatCampaignLease(campaign.id, ownerId);
   return { advanced: true, paused: false, failed: false };
 }

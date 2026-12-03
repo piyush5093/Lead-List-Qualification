@@ -8,7 +8,7 @@ import {
   isNonRetryableAuthError,
   TitleFitBatchResponseSchema,
 } from "@/lib/llm";
-import { heartbeatCampaignLease, isPauseRequested } from "../lease";
+import { DEFAULT_LEASE_TTL_MS } from "../lease";
 import type { StageRunOutcome } from "./clean";
 
 interface PendingTitleScore {
@@ -118,6 +118,8 @@ async function ensureTitleWorklist(
   campaign: CampaignRow,
   isMultiSegment: boolean,
 ): Promise<number> {
+  if (campaign.stageTotal > 0) return campaign.stageTotal;
+
   const db = getDb();
   const countRes = await db.execute(sql`
     SELECT count(*)::int AS total FROM title_scores WHERE campaign_id = ${campaign.id}
@@ -180,12 +182,7 @@ async function ensureTitleWorklist(
       });
   }
 
-  const afterCountRes = await db.execute(sql`
-    SELECT count(*)::int AS total FROM title_scores WHERE campaign_id = ${campaign.id}
-  `);
-  return Number(
-    (afterCountRes.rows[0] as { total?: number } | undefined)?.total ?? 0,
-  );
+  return rowsToInsert.length;
 }
 
 export async function runTitleFitStage(
@@ -209,22 +206,14 @@ export async function runTitleFitStage(
 
   const isMultiSegment = (campaign.icpSegments?.length ?? 0) > 1;
   const totalTitles = await ensureTitleWorklist(campaign, isMultiSegment);
-  if (campaign.stageTotal !== totalTitles) {
-    await db
-      .update(schema.campaigns)
-      .set({ stageTotal: totalTitles, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, campaign.id));
-  }
 
   const limit = pLimit(Math.max(1, cfg.concurrency));
   const batchSize = Math.max(1, cfg.titleFitBatchSize);
   const roundLimit = batchSize * Math.max(1, cfg.concurrency);
 
-  while (Date.now() < deadlineMs) {
-    if (await isPauseRequested(campaign.id)) {
-      return { advanced: false, paused: true, failed: false };
-    }
+  let exhausted = false;
 
+  while (Date.now() < deadlineMs) {
     const pendingRows = await db
       .select({
         id: schema.titleScores.id,
@@ -243,6 +232,7 @@ export async function runTitleFitStage(
       .limit(roundLimit);
 
     if (pendingRows.length === 0) {
+      exhausted = true;
       break;
     }
 
@@ -304,21 +294,37 @@ export async function runTitleFitStage(
       );
     }
 
-    const doneRes = await db.execute(sql`
-      SELECT count(*)::int AS done
-      FROM title_scores
-      WHERE campaign_id = ${campaign.id} AND status = 'done'
-    `);
-    const stageDone = Number(
-      (doneRes.rows[0] as { done?: number } | undefined)?.done ?? 0,
+    const updatedRows = await pool.query<{ pause_requested: boolean }>(
+      `
+      UPDATE campaigns
+      SET
+        stage_done = (SELECT count(*)::int FROM title_scores WHERE campaign_id = $1 AND status = 'done'),
+        stage_total = $2,
+        lease_expires_at = $3,
+        updated_at = NOW()
+      WHERE id = $1 AND lease_owner = $4
+      RETURNING pause_requested
+      `,
+      [
+        campaign.id,
+        totalTitles,
+        new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
+        ownerId,
+      ],
     );
 
-    await db
-      .update(schema.campaigns)
-      .set({ stageDone, stageTotal: totalTitles, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, campaign.id));
+    if (updatedRows.rows[0]?.pause_requested) {
+      return { advanced: false, paused: true, failed: false };
+    }
 
-    await heartbeatCampaignLease(campaign.id, ownerId);
+    if (pendingRows.length < roundLimit) {
+      exhausted = true;
+      break;
+    }
+  }
+
+  if (!exhausted) {
+    return { advanced: false, paused: false, failed: false };
   }
 
   const statusCountsRes = await db.execute(sql`
@@ -398,10 +404,10 @@ export async function runTitleFitStage(
       stageDone: 0,
       stageTotal: finalizeTotal,
       finalizeCursorId: 0,
+      leaseExpiresAt: new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
       updatedAt: new Date(),
     })
     .where(eq(schema.campaigns.id, campaign.id));
 
-  await heartbeatCampaignLease(campaign.id, ownerId);
   return { advanced: true, paused: false, failed: false };
 }

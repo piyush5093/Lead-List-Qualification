@@ -18,7 +18,7 @@ import {
   type CompanyScoringItem,
 } from "@/lib/llm";
 import { extractCompanyOtherInfo } from "@/lib/rules";
-import { heartbeatCampaignLease, isPauseRequested } from "../lease";
+import { DEFAULT_LEASE_TTL_MS } from "../lease";
 import type { StageRunOutcome } from "./clean";
 
 interface PendingCompanyScore {
@@ -136,6 +136,8 @@ async function scoreBatchRecursive(
 }
 
 async function ensureCompanyWorklist(campaign: CampaignRow): Promise<number> {
+  if (campaign.stageTotal > 0) return campaign.stageTotal;
+
   const db = getDb();
   const countRes = await db.execute(sql`
     SELECT count(*)::int AS total FROM company_scores WHERE campaign_id = ${campaign.id}
@@ -199,12 +201,7 @@ async function ensureCompanyWorklist(campaign: CampaignRow): Promise<number> {
       });
   }
 
-  const afterCountRes = await db.execute(sql`
-    SELECT count(*)::int AS total FROM company_scores WHERE campaign_id = ${campaign.id}
-  `);
-  return Number(
-    (afterCountRes.rows[0] as { total?: number } | undefined)?.total ?? 0,
-  );
+  return rowsToInsert.length;
 }
 
 export async function runCompanyFitStage(
@@ -227,22 +224,13 @@ export async function runCompanyFitStage(
   }
 
   const totalCompanies = await ensureCompanyWorklist(campaign);
-  if (campaign.stageTotal !== totalCompanies) {
-    await db
-      .update(schema.campaigns)
-      .set({ stageTotal: totalCompanies, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, campaign.id));
-  }
-
   const limit = pLimit(Math.max(1, cfg.concurrency));
   const batchSize = Math.max(1, cfg.companyFitBatchSize);
   const roundLimit = batchSize * Math.max(1, cfg.concurrency);
 
-  while (Date.now() < deadlineMs) {
-    if (await isPauseRequested(campaign.id)) {
-      return { advanced: false, paused: true, failed: false };
-    }
+  let exhausted = false;
 
+  while (Date.now() < deadlineMs) {
     const pendingRows = await db
       .select({
         id: schema.companyScores.id,
@@ -260,6 +248,7 @@ export async function runCompanyFitStage(
       .limit(roundLimit);
 
     if (pendingRows.length === 0) {
+      exhausted = true;
       break;
     }
 
@@ -323,35 +312,49 @@ export async function runCompanyFitStage(
       );
     }
 
-    const doneRes = await db.execute(sql`
-      SELECT count(*)::int AS done
-      FROM company_scores
-      WHERE campaign_id = ${campaign.id} AND status = 'done'
-    `);
-    const stageDone = Number(
-      (doneRes.rows[0] as { done?: number } | undefined)?.done ?? 0,
+    const updatedRows = await pool.query<{ pause_requested: boolean }>(
+      `
+      UPDATE campaigns
+      SET
+        stage_done = (SELECT count(*)::int FROM company_scores WHERE campaign_id = $1 AND status = 'done'),
+        stage_total = $2,
+        lease_expires_at = $3,
+        updated_at = NOW()
+      WHERE id = $1 AND lease_owner = $4
+      RETURNING pause_requested
+      `,
+      [
+        campaign.id,
+        totalCompanies,
+        new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
+        ownerId,
+      ],
     );
 
-    await db
-      .update(schema.campaigns)
-      .set({ stageDone, stageTotal: totalCompanies, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, campaign.id));
+    if (updatedRows.rows[0]?.pause_requested) {
+      return { advanced: false, paused: true, failed: false };
+    }
 
-    await heartbeatCampaignLease(campaign.id, ownerId);
+    if (pendingRows.length < roundLimit) {
+      exhausted = true;
+      break;
+    }
+  }
+
+  if (!exhausted) {
+    return { advanced: false, paused: false, failed: false };
   }
 
   const statusCountsRes = await db.execute(sql`
     SELECT
       count(*) FILTER (WHERE status = 'pending')::int AS pending,
-      count(*) FILTER (WHERE status = 'error')::int AS errors,
-      count(*) FILTER (WHERE status = 'done')::int AS done
+      count(*) FILTER (WHERE status = 'error')::int AS errors
     FROM company_scores
     WHERE campaign_id = ${campaign.id}
   `);
   const counts = (statusCountsRes.rows[0] ?? {}) as {
     pending?: number;
     errors?: number;
-    done?: number;
   };
   const pendingCount = Number(counts.pending ?? 0);
   const errorCount = Number(counts.errors ?? 0);
@@ -392,10 +395,10 @@ export async function runCompanyFitStage(
       stage: "title_fit",
       stageDone: 0,
       stageTotal: 0,
+      leaseExpiresAt: new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
       updatedAt: new Date(),
     })
     .where(eq(schema.campaigns.id, campaign.id));
 
-  await heartbeatCampaignLease(campaign.id, ownerId);
   return { advanced: true, paused: false, failed: false };
 }

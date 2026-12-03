@@ -5,7 +5,7 @@ import {
   normalizeTitleKey,
   validateEmail,
 } from "@/lib/rules";
-import { heartbeatCampaignLease, isPauseRequested } from "../lease";
+import { DEFAULT_LEASE_TTL_MS } from "../lease";
 
 const CLEAN_BATCH_SIZE = 5000;
 
@@ -33,17 +33,11 @@ export async function runCleanStage(
       SELECT count(*)::int AS total FROM leads WHERE campaign_id = ${campaign.id}
     `);
     stageTotal = Number((countRes.rows[0] as { total?: number } | undefined)?.total ?? 0);
-    await db
-      .update(schema.campaigns)
-      .set({ stageTotal, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, campaign.id));
   }
 
-  while (Date.now() < deadlineMs) {
-    if (await isPauseRequested(campaign.id)) {
-      return { advanced: false, paused: true, failed: false };
-    }
+  let exhausted = false;
 
+  while (Date.now() < deadlineMs) {
     const batch = await db
       .select({
         id: schema.leads.id,
@@ -64,6 +58,7 @@ export async function runCleanStage(
       .limit(CLEAN_BATCH_SIZE);
 
     if (batch.length === 0) {
+      exhausted = true;
       break;
     }
 
@@ -99,7 +94,6 @@ export async function runCleanStage(
       }
     }
 
-    // Set-based single-query update via unnest (8 bind parameters for 5,000 rows)
     await pool.query(
       `
       UPDATE leads AS l
@@ -136,28 +130,34 @@ export async function runCleanStage(
     cursorRow = batch[batch.length - 1]?.rowNumber ?? cursorRow;
     stageDone += batch.length;
 
-    await db
+    const updatedRows = await db
       .update(schema.campaigns)
       .set({
         cleanCursorRow: cursorRow,
         stageDone: Math.min(stageTotal, stageDone),
+        stageTotal,
+        leaseExpiresAt: new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
         updatedAt: new Date(),
       })
-      .where(eq(schema.campaigns.id, campaign.id));
+      .where(
+        and(
+          eq(schema.campaigns.id, campaign.id),
+          eq(schema.campaigns.leaseOwner, ownerId),
+        ),
+      )
+      .returning({ pauseRequested: schema.campaigns.pauseRequested });
 
-    await heartbeatCampaignLease(campaign.id, ownerId);
+    if (updatedRows[0]?.pauseRequested) {
+      return { advanced: false, paused: true, failed: false };
+    }
+
+    if (batch.length < CLEAN_BATCH_SIZE) {
+      exhausted = true;
+      break;
+    }
   }
 
-  // Check if any rows remain past cursorRow
-  const remainingCheck = await db.execute(sql`
-    SELECT EXISTS (
-      SELECT 1 FROM leads WHERE campaign_id = ${campaign.id} AND row_number > ${cursorRow}
-    ) AS has_more
-  `);
-  const hasMore = Boolean(
-    (remainingCheck.rows[0] as { has_more?: boolean } | undefined)?.has_more,
-  );
-  if (hasMore) {
+  if (!exhausted) {
     return { advanced: false, paused: false, failed: false };
   }
 
@@ -191,10 +191,10 @@ export async function runCleanStage(
       stage: "prompts",
       stageDone: 0,
       stageTotal: 1,
+      leaseExpiresAt: new Date(Date.now() + DEFAULT_LEASE_TTL_MS),
       updatedAt: new Date(),
     })
     .where(eq(schema.campaigns.id, campaign.id));
 
-  await heartbeatCampaignLease(campaign.id, ownerId);
   return { advanced: true, paused: false, failed: false };
 }
