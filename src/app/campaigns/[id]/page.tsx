@@ -70,44 +70,61 @@ export default function CampaignDetailPage() {
     const runTickLoop = async () => {
       if (tickRunningRef.current) return;
       tickRunningRef.current = true;
+      let consecutiveErrors = 0;
+
       try {
         while (!stopped && mountedRef.current) {
-          const res = await fetch(`/api/campaigns/${campaignId}/tick`, {
-            method: "POST",
-          });
-          if (!res.ok) {
-            const errJson = (await res.json().catch(() => ({}))) as { error?: string };
-            if (mountedRef.current && errJson.error) {
-              pushToast(errJson.error, "error");
-            }
-            await loadCampaign().catch(() => {});
-            break;
-          }
-
-          const tickJson = (await res.json()) as CampaignResponse & {
-            tickResult?: { acquiredLease: boolean; status: string };
-          };
-
-          if (mountedRef.current) {
-            setData({
-              campaign: tickJson.campaign,
-              stats: tickJson.stats,
-              progressPercent: tickJson.progressPercent,
+          try {
+            const res = await fetch(`/api/campaigns/${campaignId}/tick`, {
+              method: "POST",
             });
-          }
+            if (!res.ok) {
+              const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+              await loadCampaign().catch(() => {});
+              if (res.status >= 500 && consecutiveErrors < 4 && !stopped && mountedRef.current) {
+                consecutiveErrors++;
+                await new Promise((r) => setTimeout(r, 3000));
+                continue;
+              }
+              if (mountedRef.current && errJson.error) {
+                pushToast(errJson.error, "error");
+              }
+              break;
+            }
 
-          const nextStatus = tickJson.campaign.status;
-          if (nextStatus !== "processing" && nextStatus !== "queued") {
+            consecutiveErrors = 0;
+            const tickJson = (await res.json()) as CampaignResponse & {
+              tickResult?: { acquiredLease: boolean; status: string };
+            };
+
+            if (mountedRef.current) {
+              setData({
+                campaign: tickJson.campaign,
+                stats: tickJson.stats,
+                progressPercent: tickJson.progressPercent,
+              });
+            }
+
+            const nextStatus = tickJson.campaign.status;
+            if (nextStatus !== "processing" && nextStatus !== "queued") {
+              break;
+            }
+
+            // Back off briefly if another worker holds the lease
+            const delayMs = tickJson.tickResult?.acquiredLease === false ? 2000 : 250;
+            await new Promise((r) => setTimeout(r, delayMs));
+          } catch (err) {
+            if (consecutiveErrors < 4 && !stopped && mountedRef.current) {
+              consecutiveErrors++;
+              await loadCampaign().catch(() => {});
+              await new Promise((r) => setTimeout(r, 3000));
+              continue;
+            }
+            if (mountedRef.current && !stopped) {
+              pushToast((err as Error).message, "error");
+            }
             break;
           }
-
-          // Back off briefly if another worker holds the lease
-          const delayMs = tickJson.tickResult?.acquiredLease === false ? 2000 : 250;
-          await new Promise((r) => setTimeout(r, delayMs));
-        }
-      } catch (err) {
-        if (mountedRef.current && !stopped) {
-          pushToast((err as Error).message, "error");
         }
       } finally {
         tickRunningRef.current = false;
