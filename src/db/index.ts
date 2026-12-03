@@ -44,4 +44,5 @@ export async function closeDb(): Promise<void> {
   }
 }
 
+export * from "./schema";
 export { schema };
