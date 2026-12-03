@@ -9,6 +9,8 @@ import {
 } from "./lease";
 import { runCleanStage, type StageRunOutcome } from "./stages/clean";
 import { runPromptsStage } from "./stages/prompts";
+import { runCompanyFitStage } from "./stages/company-fit";
+import { runTitleFitStage } from "./stages/title-fit";
 
 export interface TickResult {
   acquiredLease: boolean;
@@ -29,8 +31,6 @@ export type StageExecutor = (
 ) => Promise<StageRunOutcome>;
 
 export interface PipelineStageRegistry {
-  companyFit?: StageExecutor;
-  titleFit?: StageExecutor;
   finalize?: StageExecutor;
 }
 
@@ -133,15 +133,9 @@ export async function runTick(
       } else if (campaign.stage === "prompts") {
         outcome = await runPromptsStage(campaign, ownerId);
       } else if (campaign.stage === "company_fit") {
-        if (!stageRegistry.companyFit) {
-          throw new Error("Company-fit stage executor not registered");
-        }
-        outcome = await stageRegistry.companyFit(campaign, ownerId, deadlineMs);
+        outcome = await runCompanyFitStage(campaign, ownerId, deadlineMs);
       } else if (campaign.stage === "title_fit") {
-        if (!stageRegistry.titleFit) {
-          throw new Error("Title-fit stage executor not registered");
-        }
-        outcome = await stageRegistry.titleFit(campaign, ownerId, deadlineMs);
+        outcome = await runTitleFitStage(campaign, ownerId, deadlineMs);
       } else if (campaign.stage === "finalize") {
         if (!stageRegistry.finalize) {
           throw new Error("Finalize stage executor not registered");
